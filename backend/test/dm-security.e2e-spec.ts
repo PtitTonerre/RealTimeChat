@@ -10,6 +10,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 
 import { createTestApp } from './create-test-app.js';
@@ -95,6 +96,8 @@ describe('Direct messages - HTTP security (e2e)', () => {
 
   beforeAll(async () => {
     app = await createTestApp();
+
+    await app.listen(0, '127.0.0.1');
 
     alice = await createAccount('alice');
     bob = await createAccount('bob');
@@ -237,8 +240,6 @@ describe('Direct messages - HTTP security (e2e)', () => {
   });
 
   it('broadcasts HTTP messages over WebSocket', async () => {
-    await app.listen(0, '127.0.0.1');
-
     const address = app
       .getHttpServer()
       .address() as AddressInfo;
@@ -318,6 +319,116 @@ describe('Direct messages - HTTP security (e2e)', () => {
       });
     } finally {
       socket.terminate();
+    }
+  });
+
+
+  it('broadcasts private messages only to participants', async () => {
+    const address = app.getHttpServer().address() as AddressInfo;
+
+    const url = `ws://127.0.0.1:${address.port}/ws`;
+
+    const sockets: WebSocket[] = [];
+
+    const received = new Map<WebSocket, unknown[]>();
+
+    async function connectAccount(cookie: string): Promise<WebSocket> {
+      const socket = new WebSocket(url, {
+        headers: {
+          Origin: ORIGIN,
+          Cookie: cookie,
+        },
+      });
+
+      sockets.push(socket);
+      received.set(socket, []);
+
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          reject(new Error('WebSocket connection timeout'));
+        }, 3000);
+
+        socket.on('message', (raw) => {
+          let payload: SocketEvent;
+
+          try {
+            payload = JSON.parse(raw.toString()) as SocketEvent;
+          } catch {
+            return;
+          }
+
+          if (payload.event === 'dm.message') {
+            received.get(socket)?.push(payload.data);
+          }
+
+          if (payload.event === 'connected') {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+
+        socket.once('error', (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        });
+
+        socket.once('close', () => {
+          clearTimeout(timeout);
+          reject(new Error('WebSocket closed before ready'));
+        });
+      });
+
+      return socket;
+    }
+
+    try {
+      // All three users establish real WebSocket connections.
+      const aliceSocket = await connectAccount(alice.cookie);
+      const bobSocket = await connectAccount(bob.cookie);
+      const charlieSocket = await connectAccount(charlie.cookie);
+
+      // Alice sends a private message to Charlie through HTTP.
+      const response = await request(app.getHttpServer())
+        .post(`/dm/conversations/${conversationId}/messages`)
+        .set('Cookie', alice.cookie)
+        .set('Origin', ORIGIN)
+        .send({
+          content: 'Private message for Charlie only',
+        })
+        .expect(201);
+
+      const messageId = response.body.id as string;
+
+      // Both participants must receive the saved message.
+      await vi.waitFor(() => {
+        expect(received.get(aliceSocket)).toContainEqual(
+          expect.objectContaining({
+            id: messageId,
+            conversationId,
+            content: 'Private message for Charlie only',
+          }),
+        );
+
+        expect(received.get(charlieSocket)).toContainEqual(
+          expect.objectContaining({
+            id: messageId,
+            conversationId,
+            content: 'Private message for Charlie only',
+          }),
+        );
+      }, {
+        timeout: 3000,
+      });
+
+      // Allow time for any unexpected broadcast to arrive.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      // Bob is connected, but is not a participant.
+      expect(received.get(bobSocket)).toEqual([]);
+    } finally {
+      for (const socket of sockets) {
+        socket.terminate();
+      }
     }
   });
 });
