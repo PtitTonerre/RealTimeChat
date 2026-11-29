@@ -9,6 +9,7 @@ export interface ChatSocketHandlers {
 interface ChatSocketOptions {
   baseDelayMs?: number;
   maxDelayMs?: number;
+  connectTimeoutMs?: number;
 }
 
 export function createChatSocket(
@@ -18,11 +19,21 @@ export function createChatSocket(
 ) {
   const baseDelay = options.baseDelayMs ?? 1000;
   const maxDelay = options.maxDelayMs ?? 10000;
+  const connectTimeout = options.connectTimeoutMs ?? 8000;
 
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let connectionTimer: ReturnType<typeof setTimeout> | null = null;
+
   let attempts = 0;
   let stopped = false;
+
+  function clearConnectionTimer(): void {
+    if (connectionTimer !== null) {
+      clearTimeout(connectionTimer);
+      connectionTimer = null;
+    }
+  }
 
   function scheduleRetry(): void {
     if (stopped || retryTimer !== null) return;
@@ -42,7 +53,7 @@ export function createChatSocket(
   }
 
   function connect(): void {
-    if (stopped) return;
+    if (stopped || socket !== null) return;
 
     let current: WebSocket;
 
@@ -56,8 +67,28 @@ export function createChatSocket(
 
     socket = current;
 
+    connectionTimer = setTimeout(() => {
+      if (
+        stopped ||
+        socket !== current ||
+        current.readyState !== WebSocket.CONNECTING
+      ) {
+        return;
+      }
+
+      socket = null;
+      clearConnectionTimer();
+
+      current.close();
+
+      handlers.onClose();
+      scheduleRetry();
+    }, connectTimeout);
+
     current.onopen = () => {
       if (stopped || socket !== current) return;
+
+      clearConnectionTimer();
 
       attempts = 0;
       handlers.onOpen();
@@ -74,10 +105,12 @@ export function createChatSocket(
     current.onclose = (event: CloseEvent) => {
       if (stopped || socket !== current) return;
 
+      clearConnectionTimer();
       socket = null;
+
       handlers.onClose();
 
-      // Session invalid, expired or forbidden Origin.
+      // Do not reconnect when the server rejects the session.
       if (event.code === 1008) {
         stopped = true;
         handlers.onRejected(event.reason);
@@ -86,13 +119,24 @@ export function createChatSocket(
 
       scheduleRetry();
     };
+
+    current.onerror = () => {
+      if (stopped || socket !== current) return;
+
+      // Closing will trigger onclose and the retry logic.
+      current.close();
+    };
   }
 
   connect();
 
   return {
     send(event: string, data: unknown): boolean {
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
+      if (
+        stopped ||
+        !socket ||
+        socket.readyState !== WebSocket.OPEN
+      ) {
         return false;
       }
 
@@ -105,7 +149,11 @@ export function createChatSocket(
     },
 
     stop(): void {
+      if (stopped) return;
+
       stopped = true;
+
+      clearConnectionTimer();
 
       if (retryTimer !== null) {
         clearTimeout(retryTimer);
@@ -114,6 +162,7 @@ export function createChatSocket(
 
       const current = socket;
       socket = null;
+
       current?.close();
     },
   };
