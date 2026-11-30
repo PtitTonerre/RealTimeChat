@@ -39,6 +39,8 @@ function App() {
     directMessages,
     directError,
     sendDirectMessage,
+    retryDirectMessage,
+    pendingDirectMessages,
   } = useChat(
     user?.id ?? null,
     checking,
@@ -49,7 +51,8 @@ function App() {
     !checking &&
     connected &&
     identity !== null &&
-    (user === null || identity.id === user.id);
+    (user === null ||
+      identity.id === user.id);
 
   async function handleLogout(): Promise<void> {
     setLogoutError('');
@@ -86,7 +89,9 @@ function App() {
             {checking ? (
               <span>Checking session...</span>
             ) : user ? (
-              <strong>Signed in as {user.username}</strong>
+              <strong>
+                Signed in as {user.username}
+              </strong>
             ) : (
               <span>Browsing as guest</span>
             )}
@@ -97,7 +102,9 @@ function App() {
               <button
                 type="button"
                 onClick={() =>
-                  setPrivateView((previous) => !previous)
+                  setPrivateView(
+                    (previous) => !previous,
+                  )
                 }
               >
                 {privateView
@@ -106,23 +113,26 @@ function App() {
               </button>
             )}
 
-            {!checking && (
-              user ? (
+            {!checking &&
+              (user ? (
                 <button
                   type="button"
-                  onClick={() => void handleLogout()}
+                  onClick={() =>
+                    void handleLogout()
+                  }
                 >
                   Log out
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => setAuthOpen(true)}
+                  onClick={() =>
+                    setAuthOpen(true)
+                  }
                 >
                   Log in / Register
                 </button>
-              )
-            )}
+              ))}
           </div>
         </header>
 
@@ -145,6 +155,8 @@ function App() {
             incoming={directMessages}
             directError={directError}
             onSend={sendDirectMessage}
+            onRetry={retryDirectMessage}
+            pending={pendingDirectMessages}
           />
         ) : (
           <ChatWindow

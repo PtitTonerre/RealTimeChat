@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-
 import { useDirectMessages } from '../hooks/useDirectMessages';
+import type { PendingDirectMessage } from '../hooks/usePendingDirectMessages';
 import { searchUsers } from '../services/direct-messages';
 
 import type {
@@ -12,13 +12,20 @@ import type {
 interface DirectMessagesPanelProps {
   connected: boolean;
   incoming: DirectMessage[];
+  pending: PendingDirectMessage[];
+  onRetry: (clientMessageId: string) => void;
   directError: string;
-  onSend: (conversationId: string, content: string) => boolean;
+  onSend: (
+    conversationId: string,
+    content: string,
+  ) => boolean;
 }
 
 export function DirectMessagesPanel({
   connected,
   incoming,
+  pending,
+  onRetry,
   directError,
   onSend,
 }: DirectMessagesPanelProps) {
@@ -29,6 +36,16 @@ export function DirectMessagesPanel({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [draft, setDraft] = useState('');
+
+  const visiblePending = pending.filter(
+    (message) =>
+      message.conversationId === dm.selectedId &&
+      !dm.messages.some(
+        (saved) =>
+          saved.clientMessageId ===
+          message.clientMessageId,
+      ),
+  );
 
   async function handleSearch(
     event: FormEvent<HTMLFormElement>,
@@ -49,7 +66,9 @@ export function DirectMessagesPanel({
     }
   }
 
-  async function handleStart(userId: string): Promise<void> {
+  async function handleStart(
+    userId: string,
+  ): Promise<void> {
     if (await dm.startConversation(userId)) {
       setResults([]);
       setQuery('');
@@ -57,10 +76,15 @@ export function DirectMessagesPanel({
     }
   }
 
-  function handleSend(event: FormEvent<HTMLFormElement>): void {
+  function handleSend(
+    event: FormEvent<HTMLFormElement>,
+  ): void {
     event.preventDefault();
 
-    if (dm.selectedId && onSend(dm.selectedId, draft)) {
+    if (
+      dm.selectedId &&
+      onSend(dm.selectedId, draft)
+    ) {
       setDraft('');
     }
   }
@@ -72,19 +96,26 @@ export function DirectMessagesPanel({
 
         <form
           className="dm-search"
-          onSubmit={(event) => void handleSearch(event)}
+          onSubmit={(event) =>
+            void handleSearch(event)
+          }
         >
           <input
             aria-label="Search users"
             placeholder="Find a user..."
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) =>
+              setQuery(event.target.value)
+            }
             maxLength={20}
           />
 
           <button
             type="submit"
-            disabled={searching || query.trim().length < 2}
+            disabled={
+              searching ||
+              query.trim().length < 2
+            }
           >
             {searching ? 'Searching...' : 'Search'}
           </button>
@@ -102,7 +133,9 @@ export function DirectMessagesPanel({
               <button
                 key={user.id}
                 type="button"
-                onClick={() => void handleStart(user.id)}
+                onClick={() =>
+                  void handleStart(user.id)
+                }
               >
                 Start chat with {user.username}
               </button>
@@ -110,7 +143,9 @@ export function DirectMessagesPanel({
           </div>
         )}
 
-        <p className="sidebar-label">CONVERSATIONS</p>
+        <p className="sidebar-label">
+          CONVERSATIONS
+        </p>
 
         {dm.conversations.length === 0 && (
           <p className="dm-muted">
@@ -118,30 +153,34 @@ export function DirectMessagesPanel({
           </p>
         )}
 
-        {dm.conversations.map((conversation) => (
-          <button
-            type="button"
-            key={conversation.id}
-            className={
-              dm.selectedId === conversation.id
-                ? 'dm-item active'
-                : 'dm-item'
-            }
-            onClick={() => {
-              dm.selectConversation(conversation.id);
-              setDraft('');
-            }}
-          >
-            <strong>
-              {conversation.otherUser.username}
-            </strong>
+        {dm.conversations.map(
+          (conversation) => (
+            <button
+              type="button"
+              key={conversation.id}
+              className={
+                dm.selectedId === conversation.id
+                  ? 'dm-item active'
+                  : 'dm-item'
+              }
+              onClick={() => {
+                dm.selectConversation(
+                  conversation.id,
+                );
+                setDraft('');
+              }}
+            >
+              <strong>
+                {conversation.otherUser.username}
+              </strong>
 
-            <small>
-              {conversation.lastMessage?.content ??
-                'Start a conversation'}
-            </small>
-          </button>
-        ))}
+              <small>
+                {conversation.lastMessage?.content ??
+                  'Start a conversation'}
+              </small>
+            </button>
+          ),
+        )}
       </aside>
 
       <section className="dm-thread">
@@ -153,7 +192,9 @@ export function DirectMessagesPanel({
           </h2>
 
           <span>
-            {connected ? '● Connected' : '○ Disconnected'}
+            {connected
+              ? '● Connected'
+              : '○ Disconnected'}
           </span>
         </header>
 
@@ -162,8 +203,13 @@ export function DirectMessagesPanel({
             <button
               type="button"
               className="dm-older"
-              onClick={() => void dm.loadOlder()}
-              disabled={dm.loading || dm.loadingOlder}
+              onClick={() =>
+                void dm.loadOlder()
+              }
+              disabled={
+                dm.loading ||
+                dm.loadingOlder
+              }
             >
               {dm.loadingOlder
                 ? 'Loading...'
@@ -175,11 +221,14 @@ export function DirectMessagesPanel({
             <p className="empty">
               Search for someone or choose a conversation.
             </p>
-          ) : dm.loading && dm.messages.length === 0 ? (
+          ) : dm.loading &&
+            dm.messages.length === 0 &&
+            visiblePending.length === 0 ? (
             <p className="empty">
               Loading messages...
             </p>
-          ) : dm.messages.length === 0 ? (
+          ) : dm.messages.length === 0 &&
+            visiblePending.length === 0 ? (
             <p className="empty">
               No messages yet. Say hello!
             </p>
@@ -197,10 +246,13 @@ export function DirectMessagesPanel({
                   <time dateTime={message.sentAt}>
                     {new Date(
                       message.sentAt,
-                    ).toLocaleTimeString(undefined, {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    ).toLocaleTimeString(
+                      undefined,
+                      {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      },
+                    )}
                   </time>
                 </div>
 
@@ -210,6 +262,43 @@ export function DirectMessagesPanel({
               </div>
             ))
           )}
+
+          {visiblePending.map((message) => (
+            <div
+              className="message"
+              key={message.clientMessageId}
+            >
+              <div className="message-meta">
+                <strong>You</strong>
+
+                <span aria-live="polite">
+                  {message.status === 'sending'
+                    ? 'Sending…'
+                    : message.status === 'sent'
+                      ? 'Sent'
+                      : 'Not confirmed'}
+                </span>
+              </div>
+
+              <div className="message-text">
+                {message.content}
+              </div>
+
+              {message.status === 'failed' && (
+                <button
+                  type="button"
+                  disabled={!connected}
+                  onClick={() =>
+                    onRetry(
+                      message.clientMessageId,
+                    )
+                  }
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          ))}
         </div>
 
         {(dm.error || directError) && (
@@ -218,7 +307,6 @@ export function DirectMessagesPanel({
           </p>
         )}
 
-        
         <form
           className="message-form"
           onSubmit={handleSend}
@@ -231,7 +319,9 @@ export function DirectMessagesPanel({
                 : 'Offline — write your message...'
             }
             value={draft}
-            onChange={(event) => setDraft(event.target.value)}
+            onChange={(event) =>
+              setDraft(event.target.value)
+            }
             maxLength={500}
             disabled={!dm.selectedId}
           />

@@ -46,3 +46,20 @@ Thumbs.db
 # Vite
 .vite/
 vite.svg
+
+# Test artifacts
+test-results/
+playwright-report/
+.nyc_output/
+
+# Local tools and temporary files
+.tmp/
+temp/
+*.bak
+
+# Local environment overrides
+*.local
+
+# Python cache (if scripts are added)
+__pycache__/
+*.pyc

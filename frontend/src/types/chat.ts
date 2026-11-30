@@ -35,4 +35,18 @@ export type ServerEvent =
     }
   | { event: 'chat.error'; data: { message: string } }
   | { event: 'dm.message'; data: DirectMessage }
-  | { event: 'dm.error'; data: { message: string } };
+  | {
+      event: 'dm.ack';
+      data: {
+        clientMessageId: string | null;
+        messageId: string;
+        conversationId: string;
+      };
+    }
+  | {
+      event: 'dm.error';
+      data: {
+        message: string;
+        clientMessageId?: string | null;
+      };
+    };

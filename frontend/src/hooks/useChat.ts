@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createChatSocket } from '../services/chat-socket';
-
-import {
-  messagesForUser,
-  type ScopedDirectMessages,
-} from '../services/direct-message-state';
-
+import { usePendingDirectMessages } from './usePendingDirectMessages';
+import type { PendingDirectMessage } from './usePendingDirectMessages';
+import { messagesForUser } from '../services/direct-message-state';
+import type { ScopedDirectMessages } from '../services/direct-message-state';
 import type {
   ChatMessage,
   ChatSender,
@@ -42,6 +40,7 @@ export function useChat(
     userId: null,
     messages: [],
   });
+
   const [directError, setDirectError] = useState('');
 
   // An old account's identity must never be shown in a new account.
@@ -51,12 +50,20 @@ export function useChat(
       : null;
 
   const directMessages = messagesForUser(dmState, userId);
+  const pending = usePendingDirectMessages(userId);
+  const pendingRef = useRef(pending);
+
+  useEffect(() => {
+    pendingRef.current = pending;
+  }, [pending]);
 
   useEffect(() => {
     if (checkingSession) return;
 
     let firstOpen = true;
-    let connection: ReturnType<typeof createChatSocket> | null = null;
+
+    let connection: ReturnType<typeof createChatSocket> | null =
+      null;
 
     connection = createChatSocket('ws://localhost:3000/ws', {
       onOpen: () => {
@@ -95,6 +102,7 @@ export function useChat(
                 scope,
                 sender: message.data,
               });
+
               setError('');
 
               if (desiredRoom.current !== 'general') {
@@ -103,6 +111,7 @@ export function useChat(
                   desiredRoom.current,
                 );
               }
+
               break;
 
             case 'chat.joined':
@@ -155,6 +164,8 @@ export function useChat(
             case 'dm.message':
               if (!userId) return;
 
+              pendingRef.current.confirm(message.data);
+
               setDmState((previous) => {
                 const current = messagesForUser(previous, userId);
 
@@ -178,7 +189,18 @@ export function useChat(
               setDirectError('');
               break;
 
+            case 'dm.ack':
+              pendingRef.current.acknowledge(
+                message.data.clientMessageId,
+                message.data.conversationId,
+              );
+              break;
+
             case 'dm.error':
+              pendingRef.current.fail(
+                message.data.clientMessageId ?? null,
+              );
+
               setDirectError(message.data.message);
               break;
           }
@@ -188,6 +210,8 @@ export function useChat(
       },
 
       onClose: () => {
+        pendingRef.current.disconnected();
+
         setConnected(false);
         setIdentityState({ scope, sender: null });
       },
@@ -196,6 +220,7 @@ export function useChat(
         setError(
           'Connexion interrompue : reconnexion automatique...',
         );
+
         setDirectError(
           'Connexion interrompue : reconnexion...',
         );
@@ -213,6 +238,7 @@ export function useChat(
         setError(
           `Connexion refusée : ${reason || 'erreur inconnue'}`,
         );
+
         setDirectError('Connexion refusée.');
       },
     });
@@ -261,6 +287,22 @@ export function useChat(
     return sendEvent('chat.message', text);
   }
 
+  function dispatchDirectMessage(
+    message: PendingDirectMessage,
+  ): boolean {
+    return sendEvent('dm.send', {
+      conversationId: message.conversationId,
+      content: message.content,
+      clientMessageId: message.clientMessageId,
+    });
+  }
+
+  function retryDirectMessage(id: string): void {
+    if (!userId || identity?.id !== userId) return;
+
+    pending.retry(id, dispatchDirectMessage);
+  }
+
   function sendDirectMessage(
     conversationId: string,
     content: string,
@@ -279,10 +321,11 @@ export function useChat(
 
     setDirectError('');
 
-    return sendEvent('dm.send', {
+    return pending.enqueue(
       conversationId,
-      content: text,
-    });
+      text,
+      dispatchDirectMessage,
+    );
   }
 
   return {
@@ -297,5 +340,7 @@ export function useChat(
     directMessages,
     directError,
     sendDirectMessage,
+    retryDirectMessage,
+    pendingDirectMessages: pending.pendingDirectMessages,
   };
 }

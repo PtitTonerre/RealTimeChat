@@ -6,6 +6,7 @@ export interface DirectUser {
 export interface DirectMessage {
   id: string;
   conversationId: string;
+  clientMessageId?: string | null;
   content: string;
   sentAt: string;
   sender: DirectUser;

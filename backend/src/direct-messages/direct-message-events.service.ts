@@ -7,9 +7,12 @@ import {
 
 import { Subscription } from 'rxjs';
 import { WebSocket } from 'ws';
+
 import { ChatConnectionsService } from '../chat/chat-connections.service.js';
-import { DirectMessagesService } from './direct-messages.service.js';
-import type { DirectMessageSavedEvent } from './direct-messages.service.js';
+import {
+  DirectMessagesService,
+  type DirectMessageSavedEvent,
+} from './direct-messages.service.js';
 
 @Injectable()
 export class DirectMessageEventsService
@@ -51,8 +54,15 @@ export class DirectMessageEventsService
     }
   }
 
-  private error(client: WebSocket, message: string): void {
-    this.send(client, 'dm.error', { message });
+  private error(
+    client: WebSocket,
+    message: string,
+    clientMessageId: string | null = null,
+  ): void {
+    this.send(client, 'dm.error', {
+      message,
+      clientMessageId,
+    });
   }
 
   private async broadcast(
@@ -87,6 +97,7 @@ export class DirectMessageEventsService
     value: unknown,
   ): Promise<void> {
     const session = await this.connections.authorize(client);
+
     if (!session) return;
 
     if (!session.userId) {
@@ -114,42 +125,65 @@ export class DirectMessageEventsService
       return;
     }
 
+    const uuidPattern =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
     if (
       clientMessageId !== undefined &&
       (
         typeof clientMessageId !== 'string' ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-          .test(clientMessageId)
+        !uuidPattern.test(clientMessageId)
       )
     ) {
       this.error(client, 'Invalid client message ID');
       return;
     }
 
+    const requestId = clientMessageId as string | undefined;
+
     try {
-      await this.messages.sendMessage(
+      const saved = await this.messages.sendMessage(
         session.userId,
         conversationId,
         content,
-        clientMessageId as string | undefined,
+        requestId,
       );
+
+      // Confirm successful persistence to the sender.
+      // Duplicated requests receive the same message ID.
+      this.send(client, 'dm.ack', {
+        clientMessageId: requestId ?? null,
+        messageId: saved.id,
+        conversationId: saved.conversationId,
+      });
     } catch (error) {
+      let message = 'Could not send private message';
+
       if (error instanceof HttpException) {
-        this.error(
-          client,
-          error.getStatus() === 404
-            ? 'Conversation not found'
-            : 'Invalid private message',
+        switch (error.getStatus()) {
+          case 404:
+            message = 'Conversation not found';
+            break;
+
+          case 409:
+            message = 'Client message ID already used';
+            break;
+
+          default:
+            message = 'Invalid private message';
+        }
+      } else {
+        this.logger.error(
+          'Failed to send private message',
+          error,
         );
-        return;
       }
 
-      this.logger.error(
-        'Failed to send private message',
-        error,
+      this.error(
+        client,
+        message,
+        requestId ?? null,
       );
-
-      this.error(client, 'Could not send private message');
     }
   }
 }
