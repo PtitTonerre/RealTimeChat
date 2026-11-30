@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -200,11 +201,11 @@ export class DirectMessagesService {
     };
   }
 
-  
   async sendMessage(
     userId: string,
     conversationId: string,
     content: string,
+    clientMessageId?: string,
   ) {
     const conversation = await this.requireParticipant(
       userId,
@@ -217,23 +218,90 @@ export class DirectMessagesService {
       throw new BadRequestException('Invalid message content');
     }
 
-    const saved = await this.prisma.directMessage.create({
-      data: {
-        conversationId,
-        senderId: userId,
-        content: text,
-      },
-      select: {
-        id: true,
-        conversationId: true,
-        content: true,
-        sentAt: true,
-        sender: {
-          select: { id: true, username: true },
+    const select = {
+      id: true,
+      conversationId: true,
+      clientMessageId: true,
+      content: true,
+      sentAt: true,
+      sender: {
+        select: {
+          id: true,
+          username: true,
         },
       },
-    });
+    } as const;
 
+    // If the request was already processed, return the same message.
+    async function checkExisting(
+      prisma: PrismaService,
+    ) {
+      if (!clientMessageId) return null;
+
+      const existing = await prisma.directMessage.findFirst({
+        where: {
+          senderId: userId,
+          clientMessageId,
+        },
+        select,
+      });
+
+      if (!existing) return null;
+
+      if (
+        existing.conversationId !== conversationId ||
+        existing.content !== text
+      ) {
+        throw new ConflictException(
+          'Client message ID already used for another message',
+        );
+      }
+
+      return existing;
+    }
+
+    const existing = await checkExisting(this.prisma);
+
+    if (existing) {
+      return existing;
+    }
+
+    let saved;
+
+    try {
+      saved = await this.prisma.directMessage.create({
+        data: {
+          conversationId,
+          senderId: userId,
+          content: text,
+          ...(clientMessageId ? { clientMessageId } : {}),
+        },
+        select,
+      });
+    } catch (error) {
+      // Two identical requests may arrive concurrently.
+      // PostgreSQL guarantees uniqueness through the index.
+      const isUniqueConflict =
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'P2002';
+
+      if (!isUniqueConflict || !clientMessageId) {
+        throw error;
+      }
+
+      const existingAfterConflict =
+        await checkExisting(this.prisma);
+
+      if (existingAfterConflict) {
+        return existingAfterConflict;
+      }
+
+      throw error;
+    }
+
+    // Only newly created messages trigger a broadcast.
     this.messageSaved.next({
       participantIds: [
         conversation.userAId,

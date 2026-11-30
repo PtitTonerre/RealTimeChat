@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -180,5 +181,183 @@ describe('DirectMessagesService', () => {
         },
       }),
     );
+  });
+
+  it('returns the existing message on duplicate requests', async () => {
+    const clientMessageId =
+      '9f2adbd6-56ce-41f8-a66b-40892f90b21c';
+
+    const conversation = {
+      id: 'conversation-1',
+      userAId: 'user-1',
+      userBId: 'user-2',
+    };
+
+    const savedMessage = {
+      id: 'message-1',
+      conversationId: conversation.id,
+      clientMessageId,
+      content: 'Hello Bob!',
+      sentAt: new Date(),
+      sender: {
+        id: 'user-1',
+        username: 'Alice',
+      },
+    };
+
+    db.directConversation.findFirst.mockResolvedValue(
+      conversation,
+    );
+
+    // First request: no existing message.
+    // Second request: the message already exists.
+    db.directMessage.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(savedMessage);
+
+    db.directMessage.create.mockResolvedValue(savedMessage);
+
+    const notifications: unknown[] = [];
+
+    const subscription = service.savedMessages$.subscribe(
+      (event) => notifications.push(event),
+    );
+
+    try {
+      const first = await service.sendMessage(
+        'user-1',
+        conversation.id,
+        'Hello Bob!',
+        clientMessageId,
+      );
+
+      const second = await service.sendMessage(
+        'user-1',
+        conversation.id,
+        'Hello Bob!',
+        clientMessageId,
+      );
+
+      expect(first).toEqual(savedMessage);
+      expect(second).toEqual(savedMessage);
+
+      expect(db.directMessage.create).toHaveBeenCalledTimes(1);
+
+      // Only the first successful creation is broadcast.
+      expect(notifications).toHaveLength(1);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
+  it('handles concurrent requests with the same client message ID', async () => {
+    const clientMessageId =
+      '9f2adbd6-56ce-41f8-a66b-40892f90b21c';
+
+    const conversation = {
+      id: 'conversation-1',
+      userAId: 'user-1',
+      userBId: 'user-2',
+    };
+
+    const savedMessage = {
+      id: 'message-1',
+      conversationId: conversation.id,
+      clientMessageId,
+      content: 'Hello Bob!',
+      sentAt: new Date(),
+      sender: {
+        id: 'user-1',
+        username: 'Alice',
+      },
+    };
+
+    db.directConversation.findFirst.mockResolvedValue(
+      conversation,
+    );
+
+    // Both requests initially find no existing message.
+    // After the unique constraint error, the saved message
+    // becomes available.
+    db.directMessage.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(savedMessage);
+
+    db.directMessage.create
+      .mockResolvedValueOnce(savedMessage)
+      .mockRejectedValueOnce({ code: 'P2002' });
+
+    const notifications: unknown[] = [];
+
+    const subscription = service.savedMessages$.subscribe(
+      (event) => notifications.push(event),
+    );
+
+    try {
+      const [first, second] = await Promise.all([
+        service.sendMessage(
+          'user-1',
+          conversation.id,
+          'Hello Bob!',
+          clientMessageId,
+        ),
+        service.sendMessage(
+          'user-1',
+          conversation.id,
+          'Hello Bob!',
+          clientMessageId,
+        ),
+      ]);
+
+      expect(first).toEqual(savedMessage);
+      expect(second).toEqual(savedMessage);
+
+      // Two insertion attempts, but the second is rejected.
+      expect(db.directMessage.create).toHaveBeenCalledTimes(2);
+
+      // Only the successful insertion triggers a broadcast.
+      expect(notifications).toHaveLength(1);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
+  it('rejects reusing a client message ID with different content', async () => {
+    const clientMessageId =
+      '9f2adbd6-56ce-41f8-a66b-40892f90b21c';
+
+    const conversation = {
+      id: 'conversation-1',
+      userAId: 'user-1',
+      userBId: 'user-2',
+    };
+
+    db.directConversation.findFirst.mockResolvedValue(
+      conversation,
+    );
+
+    db.directMessage.findFirst.mockResolvedValue({
+      id: 'message-1',
+      conversationId: conversation.id,
+      clientMessageId,
+      content: 'Original message',
+      sentAt: new Date(),
+      sender: {
+        id: 'user-1',
+        username: 'Alice',
+      },
+    });
+
+    await expect(
+      service.sendMessage(
+        'user-1',
+        conversation.id,
+        'Different message',
+        clientMessageId,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(db.directMessage.create).not.toHaveBeenCalled();
   });
 });

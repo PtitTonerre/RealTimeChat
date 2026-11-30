@@ -79,14 +79,17 @@ model DirectConversation {
 }
 
 model DirectMessage {
-  id             String   @id @default(uuid())
-  conversationId String
-  senderId       String
-  content        String   @db.VarChar(500)
-  sentAt         DateTime @default(now())
+  id              String   @id @default(uuid())
+  conversationId  String
+  senderId        String
+  clientMessageId String?  @db.Uuid
+  content         String   @db.VarChar(500)
+  sentAt          DateTime @default(now())
 
-  conversation DirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender       User               @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation DirectConversation @relation( fields: [conversationId], references: [id], onDelete: Cascade )
 
+  sender User @relation( fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, clientMessageId])
   @@index([conversationId, sentAt, id])
 }

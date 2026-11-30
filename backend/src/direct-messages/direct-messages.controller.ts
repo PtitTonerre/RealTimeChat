@@ -89,6 +89,7 @@ export class DirectMessagesController {
       req.authUser.id,
       conversationId,
       dto.content,
+      dto.clientMessageId,
     );
   }
 }

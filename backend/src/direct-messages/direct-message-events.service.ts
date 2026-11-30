@@ -103,7 +103,7 @@ export class DirectMessageEventsService
       return;
     }
 
-    const { conversationId, content } =
+    const { conversationId, content, clientMessageId } =
       value as Record<string, unknown>;
 
     if (
@@ -114,11 +114,24 @@ export class DirectMessageEventsService
       return;
     }
 
+    if (
+      clientMessageId !== undefined &&
+      (
+        typeof clientMessageId !== 'string' ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+          .test(clientMessageId)
+      )
+    ) {
+      this.error(client, 'Invalid client message ID');
+      return;
+    }
+
     try {
       await this.messages.sendMessage(
         session.userId,
         conversationId,
         content,
+        clientMessageId as string | undefined,
       );
     } catch (error) {
       if (error instanceof HttpException) {

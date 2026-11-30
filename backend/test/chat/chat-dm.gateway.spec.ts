@@ -167,6 +167,7 @@ describe('ChatGateway - direct messages', () => {
       alice.id,
       'conversation-1',
       'Hello Bob!',
+      undefined,
     );
   });
 
@@ -206,6 +207,7 @@ describe('ChatGateway - direct messages', () => {
       alice.id,
       'private-conversation',
       'Unauthorized message',
+      undefined,
     );
 
     expect(
