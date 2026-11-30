@@ -13,10 +13,10 @@ import {
 import { SessionGuard } from '../auth/session.guard.js';
 import type { AuthenticatedRequest } from '../auth/session.guard.js';
 import { UsersService } from '../auth/users.service.js';
-
 import { DirectMessagesService } from './direct-messages.service.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { SendDirectMessageDto } from './dto/send-direct-message.dto.js';
+import { getFrontendOrigin } from '../config/app.config.js';
 
 @UseGuards(SessionGuard)
 @Controller('dm')
@@ -27,10 +27,7 @@ export class DirectMessagesController {
   ) {}
 
   private checkOrigin(req: AuthenticatedRequest): void {
-    const allowed =
-      process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
-
-    if (req.headers.origin !== allowed) {
+    if (req.headers.origin !== getFrontendOrigin()) {
       throw new ForbiddenException('Origin not allowed');
     }
   }

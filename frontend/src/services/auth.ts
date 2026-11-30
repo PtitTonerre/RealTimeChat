@@ -5,7 +5,7 @@ import type {
   RegisterCredentials,
 } from '../types/auth';
 
-const API_URL = 'http://localhost:3000';
+import { API_URL } from '../config/app.config';
 
 async function parseResponse<T>(response: Response): Promise<T> {
   const body: unknown = await response.json().catch(() => null);

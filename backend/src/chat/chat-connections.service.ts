@@ -6,6 +6,7 @@ import { WebSocket } from 'ws';
 import { ChatService, type ChatRoom, type ChatSender } from './chat.service.js';
 import { AuthService } from '../auth/auth.service.js';
 import { SESSION_COOKIE } from '../auth/session.service.js';
+import { getFrontendOrigin } from '../config/app.config.js';
 
 export interface ClientSession {
   room: ChatRoom;
@@ -61,7 +62,7 @@ export class ChatConnectionsService {
     client: WebSocket,
     request: IncomingMessage,
   ): Promise<ClientSession | null> {
-    if (request.headers.origin !== 'http://localhost:5173') {
+    if (request.headers.origin !== getFrontendOrigin()) {
       this.close(client, 1008, 'Origin not allowed');
       return null;
     }

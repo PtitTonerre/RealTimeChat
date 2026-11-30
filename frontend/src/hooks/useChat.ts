@@ -4,6 +4,8 @@ import { usePendingDirectMessages } from './usePendingDirectMessages';
 import type { PendingDirectMessage } from './usePendingDirectMessages';
 import { messagesForUser } from '../services/direct-message-state';
 import type { ScopedDirectMessages } from '../services/direct-message-state';
+import { WS_URL } from '../config/app.config';
+
 import type {
   ChatMessage,
   ChatSender,
@@ -65,7 +67,7 @@ export function useChat(
     let connection: ReturnType<typeof createChatSocket> | null =
       null;
 
-    connection = createChatSocket('ws://localhost:3000/ws', {
+    connection = createChatSocket(WS_URL, {
       onOpen: () => {
         setConnected(true);
         setIdentityState({ scope, sender: null });

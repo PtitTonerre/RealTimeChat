@@ -4,7 +4,7 @@ import type {
   DirectUser,
 } from '../types/direct-messages';
 
-const API_URL = 'http://localhost:3000';
+import { API_URL } from '../config/app.config';
 
 async function request<T>(
   path: string,

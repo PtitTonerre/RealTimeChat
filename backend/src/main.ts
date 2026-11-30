@@ -1,19 +1,24 @@
 import 'dotenv/config';
-
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { WsAdapter } from '@nestjs/platform-ws';
 import cookieParser from 'cookie-parser';
-
 import { AppModule } from './app.module.js';
+import {
+  getFrontendOrigin,
+  getServerPort,
+} from './config/app.config.js';
 
 async function bootstrap() {
+  const frontendOrigin = getFrontendOrigin();
+  const port = getServerPort();
+
   const app = await NestFactory.create(AppModule);
 
   app.use(cookieParser());
 
   app.enableCors({
-    origin: 'http://localhost:5173',
+    origin: frontendOrigin,
     credentials: true,
   });
 
@@ -28,7 +33,7 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(port);
 }
 
 await bootstrap();
