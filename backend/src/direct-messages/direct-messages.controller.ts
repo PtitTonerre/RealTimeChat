@@ -1,7 +1,6 @@
-import {
+  import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   Param,
   Post,
@@ -10,13 +9,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { OriginGuard } from '../auth/origin.guard.js';
 import { SessionGuard } from '../auth/session.guard.js';
 import type { AuthenticatedRequest } from '../auth/session.guard.js';
 import { UsersService } from '../auth/users.service.js';
 import { DirectMessagesService } from './direct-messages.service.js';
 import { CreateConversationDto } from './dto/create-conversation.dto.js';
 import { SendDirectMessageDto } from './dto/send-direct-message.dto.js';
-import { getFrontendOrigin } from '../config/app.config.js';
 
 @UseGuards(SessionGuard)
 @Controller('dm')
@@ -25,12 +24,6 @@ export class DirectMessagesController {
     private readonly users: UsersService,
     private readonly messages: DirectMessagesService,
   ) {}
-
-  private checkOrigin(req: AuthenticatedRequest): void {
-    if (req.headers.origin !== getFrontendOrigin()) {
-      throw new ForbiddenException('Origin not allowed');
-    }
-  }
 
   @Get('users')
   searchUsers(
@@ -44,17 +37,20 @@ export class DirectMessagesController {
   }
 
   @Get('conversations')
-  getConversations(@Req() req: AuthenticatedRequest) {
-    return this.messages.getConversations(req.authUser.id);
+  getConversations(
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.messages.getConversations(
+      req.authUser.id,
+    );
   }
 
   @Post('conversations')
+  @UseGuards(OriginGuard)
   createConversation(
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateConversationDto,
   ) {
-    this.checkOrigin(req);
-
     return this.messages.createConversation(
       req.authUser.id,
       dto.otherUserId,
@@ -70,18 +66,19 @@ export class DirectMessagesController {
     return this.messages.getMessages(
       req.authUser.id,
       conversationId,
-      typeof cursor === 'string' ? cursor : undefined,
+      typeof cursor === 'string'
+        ? cursor
+        : undefined,
     );
   }
 
   @Post('conversations/:id/messages')
+  @UseGuards(OriginGuard)
   sendMessage(
     @Req() req: AuthenticatedRequest,
     @Param('id') conversationId: string,
     @Body() dto: SendDirectMessageDto,
   ) {
-    this.checkOrigin(req);
-
     return this.messages.sendMessage(
       req.authUser.id,
       conversationId,

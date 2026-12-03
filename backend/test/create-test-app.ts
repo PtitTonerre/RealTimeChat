@@ -3,8 +3,8 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { WsAdapter } from '@nestjs/platform-ws';
 import cookieParser from 'cookie-parser';
-
 import { AppModule } from '../src/app.module.js';
+import { WS_MAX_PAYLOAD_BYTES } from '../src/config/websocket.config.js';
 
 export async function createTestApp(): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({
@@ -15,7 +15,11 @@ export async function createTestApp(): Promise<INestApplication> {
 
   app.use(cookieParser());
 
-  app.useWebSocketAdapter(new WsAdapter(app));
+  app.useWebSocketAdapter(
+    new WsAdapter(app, {
+      maxPayload: WS_MAX_PAYLOAD_BYTES,
+    }),
+  );
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -27,6 +31,7 @@ export async function createTestApp(): Promise<INestApplication> {
 
   try {
     await app.init();
+
     return app;
   } catch (error) {
     await app.close();

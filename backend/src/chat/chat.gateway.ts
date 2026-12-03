@@ -1,6 +1,10 @@
 import { Logger } from '@nestjs/common';
 import type { IncomingMessage } from 'node:http';
 import { WebSocket } from 'ws';
+import { DirectMessageEventsService } from '../direct-messages/direct-message-events.service.js';
+import { ChatConnectionsService } from './chat-connections.service.js';
+import { ChatService } from './chat.service.js';
+import type { ChatRoom } from './chat.service.js';
 
 import {
   ConnectedSocket,
@@ -11,15 +15,21 @@ import {
   WebSocketGateway,
 } from '@nestjs/websockets';
 
-import { DirectMessageEventsService } from '../direct-messages/direct-message-events.service.js';
-import { ChatConnectionsService } from './chat-connections.service.js';
-import { ChatService, type ChatRoom } from './chat.service.js';
+
+
+const RATE_LIMIT_WINDOW_MS = 10_000;
+const RATE_LIMIT_MAX_EVENTS = 20;
 
 @WebSocketGateway({ path: '/ws' })
 export class ChatGateway
   implements OnGatewayConnection, OnGatewayDisconnect
 {
   private readonly logger = new Logger(ChatGateway.name);
+
+  private readonly eventTimestamps = new WeakMap<
+    WebSocket,
+    number[]
+  >();
 
   constructor(
     private readonly chat: ChatService,
@@ -45,6 +55,43 @@ export class ChatGateway
     this.send(client, event, { message });
   }
 
+  private allowEvent(client: WebSocket): boolean {
+    if (
+      client.readyState !== WebSocket.OPEN ||
+      !this.connections.get(client)
+    ) {
+      return false;
+    }
+
+    const now = Date.now();
+
+    const previous =
+      this.eventTimestamps.get(client) ?? [];
+
+    const recent = previous.filter(
+      (timestamp) =>
+        now - timestamp < RATE_LIMIT_WINDOW_MS,
+    );
+
+    if (recent.length >= RATE_LIMIT_MAX_EVENTS) {
+      this.eventTimestamps.delete(client);
+
+      // Remove the connection immediately so it cannot
+      // receive further broadcasts while closing.
+      this.connections.disconnect(client);
+
+      client.close(1008, 'Rate limit exceeded');
+
+      return false;
+    }
+
+    recent.push(now);
+
+    this.eventTimestamps.set(client, recent);
+
+    return true;
+  }
+
   private async sendHistory(
     client: WebSocket,
     room: ChatRoom,
@@ -53,11 +100,21 @@ export class ChatGateway
       const messages = await this.chat.getHistory(room);
 
       if (this.connections.get(client)?.room === room) {
-        this.send(client, 'chat.history', { room, messages });
+        this.send(client, 'chat.history', {
+          room,
+          messages,
+        });
       }
     } catch (error) {
-      this.logger.error('Failed to load chat history', error);
-      this.error(client, 'Could not load chat history');
+      this.logger.error(
+        'Failed to load chat history',
+        error,
+      );
+
+      this.error(
+        client,
+        'Could not load chat history',
+      );
     }
   }
 
@@ -65,17 +122,36 @@ export class ChatGateway
     client: WebSocket,
     request: IncomingMessage,
   ): Promise<void> {
-    const session = await this.connections.connect(client, request);
+    const session = await this.connections.connect(
+      client,
+      request,
+    );
+
     if (!session) return;
 
-    this.send(client, 'connected', 'Welcome to Real-Time Chat!');
-    this.send(client, 'chat.identity', session.sender);
-    this.send(client, 'chat.joined', { room: 'general' });
+    this.eventTimestamps.set(client, []);
+
+    this.send(
+      client,
+      'connected',
+      'Welcome to Real-Time Chat!',
+    );
+
+    this.send(
+      client,
+      'chat.identity',
+      session.sender,
+    );
+
+    this.send(client, 'chat.joined', {
+      room: 'general',
+    });
 
     await this.sendHistory(client, 'general');
   }
 
   handleDisconnect(client: WebSocket): void {
+    this.eventTimestamps.delete(client);
     this.connections.disconnect(client);
   }
 
@@ -84,22 +160,36 @@ export class ChatGateway
     @ConnectedSocket() client: WebSocket,
     @MessageBody() value: unknown,
   ): Promise<void> {
+    if (!this.allowEvent(client)) return;
+
     try {
-      const result = await this.connections.changeGuestUsername(
-        client,
-        value,
-      );
+      const result =
+        await this.connections.changeGuestUsername(
+          client,
+          value,
+        );
 
       if (!result) return;
 
       if ('error' in result) {
         this.error(client, result.error);
       } else {
-        this.send(client, 'chat.identity', result.sender);
+        this.send(
+          client,
+          'chat.identity',
+          result.sender,
+        );
       }
     } catch (error) {
-      this.logger.error('Username validation failed', error);
-      this.error(client, 'Could not validate username');
+      this.logger.error(
+        'Username validation failed',
+        error,
+      );
+
+      this.error(
+        client,
+        'Could not validate username',
+      );
     }
   }
 
@@ -108,7 +198,11 @@ export class ChatGateway
     @ConnectedSocket() client: WebSocket,
     @MessageBody() value: unknown,
   ): Promise<void> {
-    const session = await this.connections.authorize(client);
+    if (!this.allowEvent(client)) return;
+
+    const session =
+      await this.connections.authorize(client);
+
     if (!session) return;
 
     const room = this.chat.parseRoom(value);
@@ -120,7 +214,10 @@ export class ChatGateway
 
     session.room = room;
 
-    this.send(client, 'chat.joined', { room });
+    this.send(client, 'chat.joined', {
+      room,
+    });
+
     await this.sendHistory(client, room);
   }
 
@@ -129,10 +226,15 @@ export class ChatGateway
     @ConnectedSocket() client: WebSocket,
     @MessageBody() value: unknown,
   ): Promise<void> {
-    const session = await this.connections.authorize(client);
+    if (!this.allowEvent(client)) return;
+
+    const session =
+      await this.connections.authorize(client);
+
     if (!session) return;
 
     const message = this.chat.createMessage(value);
+
     if (!message) return;
 
     const room = session.room;
@@ -146,12 +248,26 @@ export class ChatGateway
         session.userId,
       );
 
-      for (const connection of this.connections.clientsInRoom(room)) {
-        this.send(connection, 'chat.message', saved);
+      for (
+        const connection of
+        this.connections.clientsInRoom(room)
+      ) {
+        this.send(
+          connection,
+          'chat.message',
+          saved,
+        );
       }
     } catch (error) {
-      this.logger.error('Failed to save chat message', error);
-      this.error(client, 'Could not save your message');
+      this.logger.error(
+        'Failed to save chat message',
+        error,
+      );
+
+      this.error(
+        client,
+        'Could not save your message',
+      );
     }
   }
 
@@ -160,6 +276,13 @@ export class ChatGateway
     @ConnectedSocket() client: WebSocket,
     @MessageBody() value: unknown,
   ): Promise<void> {
-    return this.directEvents.handle(client, value);
+    if (!this.allowEvent(client)) {
+      return Promise.resolve();
+    }
+
+    return this.directEvents.handle(
+      client,
+      value,
+    );
   }
 }

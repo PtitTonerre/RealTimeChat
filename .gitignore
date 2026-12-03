@@ -63,3 +63,8 @@ temp/
 # Python cache (if scripts are added)
 __pycache__/
 *.pyc
+
+# AI assistant tooling
+backend/.agents/
+backend/.claude/
+backend/.windsurf/

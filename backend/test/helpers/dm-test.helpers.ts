@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
@@ -168,6 +169,7 @@ export async function connectTestSocket(
   try {
     await new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => {
+        cleanupListeners();
         reject(new Error('WebSocket connection timeout'));
       }, 3000);
 
@@ -194,7 +196,13 @@ export async function connectTestSocket(
         let payload: SocketEvent;
 
         try {
-          payload = JSON.parse(raw.toString()) as SocketEvent;
+          const text = Buffer.isBuffer(raw)
+            ? raw.toString('utf8')
+            : Array.isArray(raw)
+              ? Buffer.concat(raw).toString('utf8')
+              : Buffer.from(raw).toString('utf8');
+
+          payload = JSON.parse(text) as SocketEvent;
         } catch {
           return;
         }
