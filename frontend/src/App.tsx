@@ -162,6 +162,7 @@ function App() {
           <ChatWindow
             room={room}
             connected={chatReady}
+            currentUserId={identity?.id ?? null}
             messages={messages}
             error={error}
             onSend={sendMessage}

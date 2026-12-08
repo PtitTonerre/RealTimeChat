@@ -1,0 +1,57 @@
+.message-scroll-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.message-scroll-area > .messages {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.new-messages-button {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 2;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+
+  max-width: calc(100% - 32px);
+  padding: 10px 18px;
+  transform: translateX(-50%);
+
+  color: #fff;
+  background: #6366f1;
+  border: 1px solid #818cf8;
+  border-radius: 999px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
+
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.new-messages-button:hover {
+  background: #4f46e5;
+}
+
+.new-messages-button:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 3px;
+}
+
+.new-messages-button span {
+  font-size: 18px;
+  line-height: 1;
+}
