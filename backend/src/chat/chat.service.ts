@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 export const CHAT_ROOMS = [
@@ -14,8 +14,15 @@ export interface ChatSender {
   username: string;
 }
 
+export interface ReplyPreview {
+  id: string;
+  content: string;
+  sender: ChatSender;
+}
+
 export interface ChatMessage {
   content: string;
+  replyToId?: string;
 }
 
 export interface RoomMessage extends ChatMessage {
@@ -23,24 +30,53 @@ export interface RoomMessage extends ChatMessage {
   room: ChatRoom;
   sender: ChatSender;
   sentAt: string;
+  replyTo: ReplyPreview | null;
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class ChatService {
   constructor(private readonly prisma: PrismaService) {}
 
-  createMessage(content: unknown): ChatMessage | null {
-    if (typeof content !== 'string') {
+  createMessage(value: unknown): ChatMessage | null {
+    const data =
+      typeof value === 'string'
+        ? { content: value }
+        : value;
+
+    if (
+      !data ||
+      typeof data !== 'object' ||
+      Array.isArray(data) ||
+      !('content' in data) ||
+      typeof data.content !== 'string'
+    ) {
       return null;
     }
 
-    const message = content.trim();
+    const content = data.content.trim();
 
-    if (!message || message.length > 500) {
+    if (!content || content.length > 500) {
       return null;
     }
 
-    return { content: message };
+    const replyToId =
+      'replyToId' in data ? data.replyToId : undefined;
+
+    if (
+      replyToId !== undefined &&
+      (typeof replyToId !== 'string' ||
+        !UUID_PATTERN.test(replyToId))
+    ) {
+      return null;
+    }
+
+    return {
+      content,
+      ...(replyToId ? { replyToId } : {}),
+    };
   }
 
   parseRoom(value: unknown): ChatRoom | null {
@@ -72,9 +108,7 @@ export class ChatService {
       where: {
         usernameKey: username.toLowerCase(),
       },
-      select: {
-        id: true,
-      },
+      select: { id: true },
     });
 
     return user !== null;
@@ -87,14 +121,26 @@ export class ChatService {
     userId: string | null = null,
   ): Promise<RoomMessage> {
     const databaseRoom = await this.prisma.room.upsert({
-      where: {
-        name: room,
-      },
+      where: { name: room },
       update: {},
-      create: {
-        name: room,
-      },
+      create: { name: room },
     });
+
+    if (message.replyToId) {
+      const target = await this.prisma.message.findFirst({
+        where: {
+          id: message.replyToId,
+          roomId: databaseRoom.id,
+        },
+        select: { id: true },
+      });
+
+      if (!target) {
+        throw new BadRequestException(
+          'Reply target not found in this room',
+        );
+      }
+    }
 
     const saved = await this.prisma.message.create({
       data: {
@@ -103,20 +149,27 @@ export class ChatService {
         senderUsername: sender.username,
 
         room: {
-          connect: {
-            id: databaseRoom.id,
-          },
+          connect: { id: databaseRoom.id },
         },
 
         ...(userId
           ? {
               user: {
-                connect: {
-                  id: userId,
-                },
+                connect: { id: userId },
               },
             }
           : {}),
+
+        ...(message.replyToId
+          ? {
+              replyTo: {
+                connect: { id: message.replyToId },
+              },
+            }
+          : {}),
+      },
+      include: {
+        replyTo: true,
       },
     });
 
@@ -129,6 +182,16 @@ export class ChatService {
         username: saved.senderUsername,
       },
       sentAt: saved.sentAt.toISOString(),
+      replyTo: saved.replyTo
+        ? {
+            id: saved.replyTo.id,
+            content: saved.replyTo.content,
+            sender: {
+              id: saved.replyTo.senderId,
+              username: saved.replyTo.senderUsername,
+            },
+          }
+        : null,
     };
   }
 
@@ -136,9 +199,7 @@ export class ChatService {
     const messages = await this.prisma.message.findMany({
       where: {
         room: {
-          is: {
-            name: room,
-          },
+          is: { name: room },
         },
       },
       orderBy: [
@@ -146,6 +207,9 @@ export class ChatService {
         { id: 'desc' },
       ],
       take: 50,
+      include: {
+        replyTo: true,
+      },
     });
 
     return messages.reverse().map((message) => ({
@@ -157,6 +221,16 @@ export class ChatService {
         username: message.senderUsername,
       },
       sentAt: message.sentAt.toISOString(),
+      replyTo: message.replyTo
+        ? {
+            id: message.replyTo.id,
+            content: message.replyTo.content,
+            sender: {
+              id: message.replyTo.senderId,
+              username: message.replyTo.senderUsername,
+            },
+          }
+        : null,
     }));
   }
 }

@@ -1,4 +1,11 @@
-  import {
+import { OriginGuard } from '../auth/origin.guard.js';
+import { SessionGuard } from '../auth/session.guard.js';
+import type { AuthenticatedRequest } from '../auth/session.guard.js';
+import { UsersService } from '../auth/users.service.js';
+import { DirectMessagesService } from './direct-messages.service.js';
+import { CreateConversationDto } from './dto/create-conversation.dto.js';
+import { SendDirectMessageDto } from './dto/send-direct-message.dto.js';
+import {
   Body,
   Controller,
   Get,
@@ -8,14 +15,6 @@
   Req,
   UseGuards,
 } from '@nestjs/common';
-
-import { OriginGuard } from '../auth/origin.guard.js';
-import { SessionGuard } from '../auth/session.guard.js';
-import type { AuthenticatedRequest } from '../auth/session.guard.js';
-import { UsersService } from '../auth/users.service.js';
-import { DirectMessagesService } from './direct-messages.service.js';
-import { CreateConversationDto } from './dto/create-conversation.dto.js';
-import { SendDirectMessageDto } from './dto/send-direct-message.dto.js';
 
 @UseGuards(SessionGuard)
 @Controller('dm')
@@ -84,6 +83,7 @@ export class DirectMessagesController {
       conversationId,
       dto.content,
       dto.clientMessageId,
+      dto.replyToId,
     );
   }
 }

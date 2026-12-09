@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-
 import type { PrismaService } from '../../src/prisma/prisma.service.js';
 import { ChatService } from '../../src/chat/chat.service.js';
 
@@ -18,8 +17,10 @@ function createMockDatabase() {
         senderId: 'user-1',
         senderUsername: 'Alice',
         sentAt: new Date('2026-11-21T12:00:00.000Z'),
+        replyTo: null,
       }),
       findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn(),
     },
   };
 }
@@ -102,6 +103,9 @@ describe('ChatService', () => {
           connect: { id: 'room-1' },
         },
       },
+      include: {
+        replyTo: true,
+      },
     });
 
     expect(result).toEqual({
@@ -110,6 +114,7 @@ describe('ChatService', () => {
       content: 'Hello!',
       sender,
       sentAt: '2026-11-21T12:00:00.000Z',
+      replyTo: null,
     });
   });
 
@@ -121,6 +126,7 @@ describe('ChatService', () => {
         senderId: 'user-1',
         senderUsername: 'Alice',
         sentAt: new Date('2026-11-21T12:01:00.000Z'),
+        replyTo: null,
       },
       {
         id: 'old',
@@ -128,6 +134,7 @@ describe('ChatService', () => {
         senderId: 'user-1',
         senderUsername: 'Alice',
         sentAt: new Date('2026-11-21T12:00:00.000Z'),
+        replyTo: null,
       },
     ]);
 
@@ -151,6 +158,9 @@ describe('ChatService', () => {
         { id: 'desc' },
       ],
       take: 50,
+      include: {
+        replyTo: true,
+      },
     });
   });
 });

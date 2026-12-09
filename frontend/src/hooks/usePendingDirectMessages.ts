@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DirectMessage } from '../types/direct-messages';
+import type { PendingDirectMessage } from '../services/pending-direct-message-state';
+import {
+  failSendingMessages,
+  removePendingMessage,
+  setPendingStatus
+} from '../services/pending-direct-message-state';
 
-export type DeliveryStatus = 'sending' | 'sent' | 'failed';
-
-export interface PendingDirectMessage {
-  clientMessageId: string;
-  conversationId: string;
-  content: string;
-  status: DeliveryStatus;
-  createdAt: string;
-}
+export type {
+  DeliveryStatus,
+  PendingDirectMessage,
+} from '../services/pending-direct-message-state';
 
 type Dispatcher = (message: PendingDirectMessage) => boolean;
 
@@ -18,7 +19,7 @@ interface ScopedPending {
   items: PendingDirectMessage[];
 }
 
-const ACK_TIMEOUT_MS = 10000;
+const ACK_TIMEOUT_MS = 10_000;
 
 export function usePendingDirectMessages(userId: string | null) {
   const [state, setState] = useState<ScopedPending>({
@@ -31,7 +32,7 @@ export function usePendingDirectMessages(userId: string | null) {
   );
 
   const activeUser = useRef(userId);
-  
+
   useEffect(() => {
     activeUser.current = userId;
   }, [userId]);
@@ -81,34 +82,26 @@ export function usePendingDirectMessages(userId: string | null) {
     message: PendingDirectMessage,
     send: Dispatcher,
   ): void {
-    clearTimer(message.clientMessageId);
+    const id = message.clientMessageId;
+
+    clearTimer(id);
 
     if (!send(message)) {
       change(account, (items) =>
-        items.map((item) =>
-          item.clientMessageId === message.clientMessageId
-            ? { ...item, status: 'failed' }
-            : item,
-        ),
+        setPendingStatus(items, id, 'failed'),
       );
-
       return;
     }
 
     const timer = setTimeout(() => {
-      timers.current.delete(message.clientMessageId);
+      timers.current.delete(id);
 
       change(account, (items) =>
-        items.map((item) =>
-          item.clientMessageId === message.clientMessageId &&
-          item.status === 'sending'
-            ? { ...item, status: 'failed' }
-            : item,
-        ),
+        failSendingMessages(items, id),
       );
     }, ACK_TIMEOUT_MS);
 
-    timers.current.set(message.clientMessageId, timer);
+    timers.current.set(id, timer);
   }
 
   function enqueue(
@@ -127,34 +120,27 @@ export function usePendingDirectMessages(userId: string | null) {
     };
 
     change(userId, (items) => [...items, message]);
-
     dispatch(userId, message, send);
 
     return true;
   }
 
-  function retry(
-    id: string,
-    send: Dispatcher,
-  ): void {
+  function retry(id: string, send: Dispatcher): void {
     if (!userId || state.userId !== userId) return;
 
     const message = state.items.find(
-      (item) => item.clientMessageId === id,
+      (item) =>
+        item.clientMessageId === id &&
+        item.status === 'failed',
     );
 
-    if (!message || message.status !== 'failed') {
-      return;
-    }
+    if (!message) return;
 
     change(userId, (items) =>
-      items.map((item) =>
-        item.clientMessageId === id
-          ? { ...item, status: 'sending' }
-          : item,
-      ),
+      setPendingStatus(items, id, 'sending'),
     );
 
+    // Reuse the same clientMessageId to preserve idempotency.
     dispatch(userId, message, send);
   }
 
@@ -167,25 +153,19 @@ export function usePendingDirectMessages(userId: string | null) {
     clearTimer(id);
 
     change(userId, (items) =>
-      items.map((item) =>
-        item.clientMessageId === id &&
-        item.conversationId === conversationId
-          ? { ...item, status: 'sent' }
-          : item,
-      ),
+      setPendingStatus(items, id, 'sent', conversationId),
     );
   }
 
   function confirm(message: DirectMessage): void {
     if (!userId || !message.clientMessageId) return;
 
-    clearTimer(message.clientMessageId);
+    const id = message.clientMessageId;
+
+    clearTimer(id);
 
     change(userId, (items) =>
-      items.filter(
-        (item) =>
-          item.clientMessageId !== message.clientMessageId,
-      ),
+      removePendingMessage(items, id),
     );
   }
 
@@ -195,12 +175,7 @@ export function usePendingDirectMessages(userId: string | null) {
     clearTimer(id);
 
     change(userId, (items) =>
-      items.map((item) =>
-        item.clientMessageId === id &&
-        item.status === 'sending'
-          ? { ...item, status: 'failed' }
-          : item,
-      ),
+      failSendingMessages(items, id),
     );
   }
 
@@ -212,11 +187,7 @@ export function usePendingDirectMessages(userId: string | null) {
     }
 
     change(userId, (items) =>
-      items.map((item) =>
-        item.status === 'sending'
-          ? { ...item, status: 'failed' }
-          : item,
-      ),
+      failSendingMessages(items),
     );
   }
 

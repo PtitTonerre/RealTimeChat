@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  alice, connect, createGatewayFixture, events,
+  alice,
+  connect,
+  createGatewayFixture,
+  events,
 } from './chat-gateway.fixture.js';
 
 describe('ChatGateway - public rooms', () => {
@@ -33,6 +36,7 @@ describe('ChatGateway - public rooms', () => {
 
   it('links authenticated messages to their account', async () => {
     f.auth.getAuthenticatedUser.mockResolvedValue(alice);
+
     const user = await connect(f.gateway, 'alice-token');
 
     await f.gateway.handleMessage(user.client, 'Hello!');
@@ -41,8 +45,13 @@ describe('ChatGateway - public rooms', () => {
       data: expect.objectContaining({
         senderId: alice.id,
         senderUsername: alice.username,
-        user: { connect: { id: alice.id } },
+        user: {
+          connect: { id: alice.id },
+        },
       }),
+      include: {
+        replyTo: true,
+      },
     });
   });
 
@@ -55,7 +64,10 @@ describe('ChatGateway - public rooms', () => {
     first.send.mockClear();
     second.send.mockClear();
 
-    await f.gateway.handleMessage(first.client, 'General message');
+    await f.gateway.handleMessage(
+      first.client,
+      'General message',
+    );
 
     expect(events(first)).toHaveLength(1);
     expect(events(second)).toHaveLength(0);

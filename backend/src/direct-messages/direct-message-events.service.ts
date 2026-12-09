@@ -1,3 +1,9 @@
+import { Subscription } from 'rxjs';
+import { WebSocket } from 'ws';
+import { ChatConnectionsService } from '../chat/chat-connections.service.js';
+import { DirectMessagesService } from './direct-messages.service.js';
+import type { DirectMessageSavedEvent } from './direct-messages.service.js';
+
 import {
   HttpException,
   Injectable,
@@ -5,14 +11,8 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 
-import { Subscription } from 'rxjs';
-import { WebSocket } from 'ws';
-
-import { ChatConnectionsService } from '../chat/chat-connections.service.js';
-import {
-  DirectMessagesService,
-  type DirectMessageSavedEvent,
-} from './direct-messages.service.js';
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class DirectMessageEventsService
@@ -28,16 +28,19 @@ export class DirectMessageEventsService
     private readonly messages: DirectMessagesService,
     private readonly connections: ChatConnectionsService,
   ) {
-    this.subscription = this.messages.savedMessages$.subscribe(
-      (event) => {
-        void this.broadcast(event).catch((error: unknown) => {
-          this.logger.error(
-            'Failed to broadcast private message',
-            error,
+    this.subscription =
+      this.messages.savedMessages$.subscribe(
+        (event) => {
+          void this.broadcast(event).catch(
+            (error: unknown) => {
+              this.logger.error(
+                'Failed to broadcast private message',
+                error,
+              );
+            },
           );
-        });
-      },
-    );
+        },
+      );
   }
 
   onModuleDestroy(): void {
@@ -50,7 +53,9 @@ export class DirectMessageEventsService
     data: unknown,
   ): void {
     if (client.readyState === WebSocket.OPEN) {
-      client.send(JSON.stringify({ event, data }));
+      client.send(
+        JSON.stringify({ event, data }),
+      );
     }
   }
 
@@ -70,18 +75,25 @@ export class DirectMessageEventsService
   ): Promise<void> {
     const { participantIds, message } = event;
 
-    for (const connection of this.connections.clientsForUsers(
-      participantIds,
-    )) {
+    for (
+      const connection of
+      this.connections.clientsForUsers(participantIds)
+    ) {
       try {
         const recipient =
-          await this.connections.authorize(connection);
+          await this.connections.authorize(
+            connection,
+          );
 
         if (
           recipient?.userId &&
           participantIds.includes(recipient.userId)
         ) {
-          this.send(connection, 'dm.message', message);
+          this.send(
+            connection,
+            'dm.message',
+            message,
+          );
         }
       } catch (error) {
         this.logger.warn(
@@ -96,7 +108,8 @@ export class DirectMessageEventsService
     client: WebSocket,
     value: unknown,
   ): Promise<void> {
-    const session = await this.connections.authorize(client);
+    const session =
+      await this.connections.authorize(client);
 
     if (!session) return;
 
@@ -114,8 +127,12 @@ export class DirectMessageEventsService
       return;
     }
 
-    const { conversationId, content, clientMessageId } =
-      value as Record<string, unknown>;
+    const {
+      conversationId,
+      content,
+      clientMessageId,
+      replyToId,
+    } = value as Record<string, unknown>;
 
     if (
       typeof conversationId !== 'string' ||
@@ -125,39 +142,55 @@ export class DirectMessageEventsService
       return;
     }
 
-    const uuidPattern =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const requestId =
+      typeof clientMessageId === 'string' &&
+      UUID_PATTERN.test(clientMessageId)
+        ? clientMessageId
+        : null;
 
     if (
       clientMessageId !== undefined &&
-      (
-        typeof clientMessageId !== 'string' ||
-        !uuidPattern.test(clientMessageId)
-      )
+      !requestId
     ) {
-      this.error(client, 'Invalid client message ID');
+      this.error(
+        client,
+        'Invalid client message ID',
+      );
       return;
     }
 
-    const requestId = clientMessageId as string | undefined;
-
-    try {
-      const saved = await this.messages.sendMessage(
-        session.userId,
-        conversationId,
-        content,
+    if (
+      replyToId !== undefined &&
+      (typeof replyToId !== 'string' ||
+        !UUID_PATTERN.test(replyToId))
+    ) {
+      this.error(
+        client,
+        'Invalid reply message ID',
         requestId,
       );
+      return;
+    }
 
-      // Confirm successful persistence to the sender.
-      // Duplicated requests receive the same message ID.
+    try {
+      const saved =
+        await this.messages.sendMessage(
+          session.userId,
+          conversationId,
+          content,
+          requestId ?? undefined,
+          replyToId as string | undefined,
+        );
+
+      // ACK also confirms idempotent retries.
       this.send(client, 'dm.ack', {
-        clientMessageId: requestId ?? null,
+        clientMessageId: requestId,
         messageId: saved.id,
         conversationId: saved.conversationId,
       });
     } catch (error) {
-      let message = 'Could not send private message';
+      let message =
+        'Could not send private message';
 
       if (error instanceof HttpException) {
         switch (error.getStatus()) {
@@ -166,7 +199,8 @@ export class DirectMessageEventsService
             break;
 
           case 409:
-            message = 'Client message ID already used';
+            message =
+              'Client message ID already used';
             break;
 
           default:
@@ -182,7 +216,7 @@ export class DirectMessageEventsService
       this.error(
         client,
         message,
-        requestId ?? null,
+        requestId,
       );
     }
   }

@@ -127,6 +127,8 @@ describe('ChatGateway - direct messages', () => {
         id: alice.id,
         username: alice.username,
       },
+      replyToId: null,
+      replyTo: null,
     };
 
     f.directMessages.sendMessage.mockImplementation(
@@ -166,7 +168,6 @@ describe('ChatGateway - direct messages', () => {
       });
     });
 
-    // The sender receives an acknowledgment.
     expect(events(a)).toContainEqual({
       event: 'dm.ack',
       data: {
@@ -176,9 +177,10 @@ describe('ChatGateway - direct messages', () => {
       },
     });
 
-    // Other participants must not receive the acknowledgment.
     expect(
-      events(b).some((event) => event.event === 'dm.ack'),
+      events(b).some(
+        (event) => event.event === 'dm.ack',
+      ),
     ).toBe(false);
 
     expect(events(c)).toHaveLength(0);
@@ -189,6 +191,7 @@ describe('ChatGateway - direct messages', () => {
       alice.id,
       'conversation-1',
       'Hello Bob!',
+      undefined,
       undefined,
     );
   });
@@ -231,6 +234,7 @@ describe('ChatGateway - direct messages', () => {
       'private-conversation',
       'Unauthorized message',
       undefined,
+      undefined,
     );
 
     expect(
@@ -261,6 +265,8 @@ describe('ChatGateway - direct messages', () => {
         id: alice.id,
         username: alice.username,
       },
+      replyToId: null,
+      replyTo: null,
     });
 
     await f.gateway.sendDirectMessage(user.client, {
@@ -276,6 +282,7 @@ describe('ChatGateway - direct messages', () => {
       'conversation-1',
       'Hello Bob!',
       clientMessageId,
+      undefined,
     );
 
     expect(events(user)).toContainEqual({

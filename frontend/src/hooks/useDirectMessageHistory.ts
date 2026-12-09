@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getMessages } from '../services/direct-messages';
-import { mergeDirectMessages } from '../services/direct-message-state';
 import type { DirectMessage } from '../types/direct-messages';
-
-interface HistoryPage {
-  conversationId: string;
-  messages: DirectMessage[];
-  nextCursor: string | null;
-}
+import { getMessages } from '../services/direct-messages';
+import type { DirectMessageHistoryPage } from '../services/direct-message-state';
+import {
+  mergeDirectMessages,
+  mergeLatestHistoryPage,
+  mergeOlderHistoryPage,
+} from '../services/direct-message-state';
 
 interface HistoryError {
   conversationId: string;
@@ -24,7 +23,8 @@ export function useDirectMessageHistory(
   incoming: DirectMessage[],
   connected: boolean,
 ) {
-  const [page, setPage] = useState<HistoryPage | null>(null);
+  const [page, setPage] =
+    useState<DirectMessageHistoryPage | null>(null);
 
   const [historyError, setHistoryError] =
     useState<HistoryError | null>(null);
@@ -37,7 +37,7 @@ export function useDirectMessageHistory(
 
   const olderRequest = useRef<AbortController | null>(null);
 
-  // Fetch the latest page on selection and after reconnection.
+  // Fetch the latest page on selection and reconnection.
   useEffect(() => {
     if (!conversationId || !connected) return;
 
@@ -51,40 +51,13 @@ export function useDirectMessageHistory(
       .then((result) => {
         if (controller.signal.aborted) return;
 
-        setPage((previous) => {
-          const latest: HistoryPage = {
+        setPage((previous) =>
+          mergeLatestHistoryPage(
+            previous,
             conversationId,
-            messages: result.messages,
-            nextCursor: result.nextCursor,
-          };
-
-          if (previous?.conversationId !== conversationId) {
-            return latest;
-          }
-
-          const knownIds = new Set(
-            previous.messages.map((message) => message.id),
-          );
-
-          const hasOverlap = result.messages.some(
-            (message) => knownIds.has(message.id),
-          );
-
-          // If both ranges overlap, keep older pages already loaded.
-          if (hasOverlap) {
-            return {
-              ...previous,
-              messages: mergeDirectMessages(
-                previous.messages,
-                result.messages,
-              ),
-            };
-          }
-
-          // No overlap: use the new page and allow pagination
-          // to retrieve messages from the intervening period.
-          return latest;
-        });
+            result,
+          ),
+        );
 
         setHistoryError(null);
         setOlderError(null);
@@ -105,7 +78,7 @@ export function useDirectMessageHistory(
     };
   }, [conversationId, connected]);
 
-  // A page is only visible for the conversation that owns it.
+  // Never expose another conversation's history.
   const current =
     page?.conversationId === conversationId
       ? page
@@ -154,23 +127,14 @@ export function useDirectMessageHistory(
 
       if (controller.signal.aborted) return;
 
-      setPage((previous) => {
-        if (
-          previous?.conversationId !== id ||
-          previous.nextCursor !== cursor
-        ) {
-          return previous;
-        }
-
-        return {
-          conversationId: id,
-          messages: mergeDirectMessages(
-            result.messages,
-            previous.messages,
-          ),
-          nextCursor: result.nextCursor,
-        };
-      });
+      setPage((previous) =>
+        mergeOlderHistoryPage(
+          previous,
+          id,
+          cursor,
+          result,
+        ),
+      );
     } catch {
       if (!controller.signal.aborted) {
         setOlderError({

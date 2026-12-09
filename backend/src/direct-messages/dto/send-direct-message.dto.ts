@@ -15,4 +15,8 @@ export class SendDirectMessageDto {
   @IsOptional()
   @IsUUID()
   clientMessageId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  replyToId?: string;
 }
