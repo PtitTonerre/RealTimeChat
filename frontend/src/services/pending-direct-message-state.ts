@@ -1,3 +1,5 @@
+import type { ReplyPreview } from '../types/chat';
+
 export type DeliveryStatus = 'sending' | 'sent' | 'failed';
 
 export interface PendingDirectMessage {
@@ -6,6 +8,8 @@ export interface PendingDirectMessage {
   content: string;
   status: DeliveryStatus;
   createdAt: string;
+  replyToId?: string;
+  replyTo?: ReplyPreview;
 }
 
 export type PendingMessages = PendingDirectMessage[];

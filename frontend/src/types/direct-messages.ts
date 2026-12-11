@@ -1,3 +1,5 @@
+import type { ReplyPreview } from './chat';
+
 export interface DirectUser {
   id: string;
   username: string;
@@ -10,6 +12,8 @@ export interface DirectMessage {
   content: string;
   sentAt: string;
   sender: DirectUser;
+  replyToId?: string | null;
+  replyTo?: ReplyPreview | null;
 }
 
 export interface DirectConversation {

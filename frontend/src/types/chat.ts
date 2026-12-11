@@ -13,12 +13,20 @@ export interface ChatSender {
   username: string;
 }
 
+export interface ReplyPreview {
+  id: string;
+  content: string;
+  sender: ChatSender;
+}
+
 export interface ChatMessage {
   id: string;
   room: Room;
   content: string;
   sender: ChatSender;
   sentAt: string;
+  replyToId?: string | null;
+  replyTo?: ReplyPreview | null;
 }
 
 export type ServerEvent =

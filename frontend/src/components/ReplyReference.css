@@ -1,0 +1,81 @@
+.reply-reference {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-left: 3px solid #818cf8;
+  border-radius: 6px;
+  background: rgb(99 102 241 / 9%);
+}
+
+.reply-reference-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.reply-reference-author {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a5b4fc;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+button.reply-reference-author {
+  cursor: pointer;
+}
+
+.reply-reference-text {
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.reply-reference-cancel {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.reply-composer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px 8px;
+}
+
+.reply-action {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.65;
+}
+
+.reply-action:hover {
+  opacity: 1;
+}
+
+.message .reply-reference {
+  margin-bottom: 8px;
+}

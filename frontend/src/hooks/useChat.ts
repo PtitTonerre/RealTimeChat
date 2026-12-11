@@ -1,6 +1,7 @@
 import { useChatConnection } from './useChatConnection';
 import { usePendingDirectMessages } from './usePendingDirectMessages';
 import type { PendingDirectMessage } from './usePendingDirectMessages';
+import type { ReplyPreview } from '../types/chat';
 
 export function useChat(
   userId: string | null,
@@ -29,12 +30,25 @@ export function useChat(
     );
   }
 
-  function sendMessage(content: string): boolean {
+  function sendMessage(
+    content: string,
+    replyToId?: string,
+  ): boolean {
     const text = content.trim();
 
-    return text.length > 0 && text.length <= 500
-      ? sendEvent('chat.message', text)
-      : false;
+    if (!text || text.length > 500) {
+      return false;
+    }
+
+    return sendEvent(
+      'chat.message',
+      replyToId
+        ? {
+            content: text,
+            replyToId,
+          }
+        : text,
+    );
   }
 
   function dispatchDirectMessage(
@@ -44,11 +58,16 @@ export function useChat(
       conversationId: message.conversationId,
       content: message.content,
       clientMessageId: message.clientMessageId,
+      ...(message.replyToId
+        ? { replyToId: message.replyToId }
+        : {}),
     });
   }
 
   function retryDirectMessage(id: string): void {
-    if (!userId || identity?.id !== userId) return;
+    if (!userId || identity?.id !== userId) {
+      return;
+    }
 
     pending.retry(id, dispatchDirectMessage);
   }
@@ -56,6 +75,8 @@ export function useChat(
   function sendDirectMessage(
     conversationId: string,
     content: string,
+    replyToId?: string,
+    replyTo?: ReplyPreview,
   ): boolean {
     const text = content.trim();
 
@@ -75,6 +96,8 @@ export function useChat(
       conversationId,
       text,
       dispatchDirectMessage,
+      replyToId,
+      replyTo,
     );
   }
 

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useMessageScroll } from '../hooks/useMessageScroll';
-import type { ChatMessage, Room } from '../types/chat';
+import type { ChatMessage, ReplyPreview, Room } from '../types/chat';
 import { MessageInput } from './MessageInput';
+import { ReplyReference } from './ReplyReference';
 import './MessageScroll.css';
 
 interface ChatWindowProps {
@@ -9,7 +11,7 @@ interface ChatWindowProps {
   currentUserId: string | null;
   messages: ChatMessage[];
   error: string;
-  onSend: (content: string) => boolean;
+  onSend: (content: string, replyToId?: string) => boolean;
 }
 
 export function ChatWindow({
@@ -20,6 +22,14 @@ export function ChatWindow({
   error,
   onSend,
 }: ChatWindowProps) {
+  const [replyState, setReplyState] = useState<{
+    room: Room;
+    message: ReplyPreview;
+  } | null>(null);
+
+  const replyingTo =
+    replyState?.room === room ? replyState.message : null;
+
   const visibleMessages = messages.filter(
     (message) => message.room === room,
   );
@@ -34,17 +44,37 @@ export function ChatWindow({
     visibleMessages.map((message) => message.id),
     [],
     visibleMessages
-      .filter(
-        (message) =>
-          message.sender.id !== currentUserId,
-      )
+      .filter((message) => message.sender.id !== currentUserId)
       .map((message) => message.id),
   );
+
+  function selectReply(message: ChatMessage): void {
+    setReplyState({
+      room,
+      message: {
+        id: message.id,
+        content: message.content,
+        sender: message.sender,
+      },
+    });
+  }
+
+  function navigateToMessage(id: string): void {
+    const element = containerRef.current?.querySelector(
+      `[data-message-id="${id}"]`,
+    );
+
+    element?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }
 
   return (
     <main className="chat">
       <header className="chat-header">
         <h2># {room}</h2>
+
         <span>
           {connected ? '● Connected' : '○ Disconnected'}
         </span>
@@ -65,7 +95,11 @@ export function ChatWindow({
             </p>
           ) : (
             visibleMessages.map((message) => (
-              <div className="message" key={message.id}>
+              <div
+                key={message.id}
+                className="message"
+                data-message-id={message.id}
+              >
                 <div className="message-meta">
                   <strong>{message.sender.username}</strong>
 
@@ -78,7 +112,22 @@ export function ChatWindow({
                       },
                     )}
                   </time>
+
+                  <button
+                    type="button"
+                    className="reply-action"
+                    onClick={() => selectReply(message)}
+                  >
+                    Reply
+                  </button>
                 </div>
+
+                {message.replyTo && (
+                  <ReplyReference
+                    message={message.replyTo}
+                    onNavigate={navigateToMessage}
+                  />
+                )}
 
                 <div className="message-text">
                   {message.content}
@@ -108,6 +157,8 @@ export function ChatWindow({
       <MessageInput
         room={room}
         connected={connected}
+        replyingTo={replyingTo}
+        onCancelReply={() => setReplyState(null)}
         onSend={onSend}
       />
     </main>

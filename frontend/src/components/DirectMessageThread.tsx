@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMessageScroll } from '../hooks/useMessageScroll';
 import type { PendingDirectMessage } from '../hooks/usePendingDirectMessages';
+import type { ReplyPreview } from '../types/chat';
 import type { DirectConversation, DirectMessage } from '../types/direct-messages';
+import { ReplyReference } from './ReplyReference';
 import './MessageScroll.css';
 
 interface Props {
@@ -16,7 +19,12 @@ interface Props {
   error: string;
   draft: string;
   onDraftChange: (value: string) => void;
-  onSend: (conversationId: string, content: string) => boolean;
+  onSend: (
+    conversationId: string,
+    content: string,
+    replyToId?: string,
+    replyTo?: ReplyPreview,
+  ) => boolean;
   onRetry: (clientMessageId: string) => void;
   onLoadOlder: () => void | Promise<void>;
 }
@@ -37,6 +45,8 @@ export function DirectMessageThread({
   onRetry,
   onLoadOlder,
 }: Props) {
+  const [replyingTo, setReplyingTo] = useState<ReplyPreview | null>(null);
+
   const savedClientIds = new Set(
     messages.map((message) => message.clientMessageId),
   );
@@ -57,18 +67,33 @@ export function DirectMessageThread({
     messages.map((message) => message.id),
     visiblePending.map((message) => message.clientMessageId),
     messages
-      .filter(
-        (message) =>
-          message.sender.id === selected?.otherUser.id,
-      )
+      .filter((message) => message.sender.id === selected?.otherUser.id)
       .map((message) => message.id),
   );
 
-  function handleSend(event: FormEvent<HTMLFormElement>) {
+  function selectReply(message: DirectMessage): void {
+    setReplyingTo({
+      id: message.id,
+      content: message.content,
+      sender: message.sender,
+    });
+  }
+
+  function navigateToMessage(id: string): void {
+    containerRef.current
+      ?.querySelector(`[data-message-id="${id}"]`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function handleSend(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
 
-    if (selectedId && onSend(selectedId, draft)) {
+    if (
+      selectedId &&
+      onSend(selectedId, draft, replyingTo?.id, replyingTo ?? undefined)
+    ) {
       onDraftChange('');
+      setReplyingTo(null);
     }
   }
 
@@ -78,8 +103,7 @@ export function DirectMessageThread({
       ? 'Loading messages...'
       : 'No messages yet. Say hello!';
 
-  const hasMessages =
-    messages.length > 0 || visiblePending.length > 0;
+  const hasMessages = messages.length > 0 || visiblePending.length > 0;
 
   return (
     <section className="dm-thread">
@@ -90,9 +114,7 @@ export function DirectMessageThread({
             : 'Select a conversation'}
         </h2>
 
-        <span>
-          {connected ? '● Connected' : '○ Disconnected'}
-        </span>
+        <span>{connected ? '● Connected' : '○ Disconnected'}</span>
       </header>
 
       <div className="message-scroll-area">
@@ -111,9 +133,7 @@ export function DirectMessageThread({
               onClick={() => void onLoadOlder()}
               disabled={loading || loadingOlder}
             >
-              {loadingOlder
-                ? 'Loading...'
-                : 'Load older messages'}
+              {loadingOlder ? 'Loading...' : 'Load older messages'}
             </button>
           )}
 
@@ -121,33 +141,44 @@ export function DirectMessageThread({
             <p className="empty">{emptyMessage}</p>
           ) : (
             messages.map((message) => (
-              <div className="message" key={message.id}>
+              <div
+                className="message"
+                key={message.id}
+                data-message-id={message.id}
+              >
                 <div className="message-meta">
                   <strong>{message.sender.username}</strong>
 
                   <time dateTime={message.sentAt}>
-                    {new Date(message.sentAt).toLocaleTimeString(
-                      undefined,
-                      {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      },
-                    )}
+                    {new Date(message.sentAt).toLocaleTimeString(undefined, {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </time>
+
+                  <button
+                    type="button"
+                    className="reply-action"
+                    onClick={() => selectReply(message)}
+                  >
+                    Reply
+                  </button>
                 </div>
 
-                <div className="message-text">
-                  {message.content}
-                </div>
+                {message.replyTo && (
+                  <ReplyReference
+                    message={message.replyTo}
+                    onNavigate={navigateToMessage}
+                  />
+                )}
+
+                <div className="message-text">{message.content}</div>
               </div>
             ))
           )}
 
           {visiblePending.map((message) => (
-            <div
-              className="message"
-              key={message.clientMessageId}
-            >
+            <div className="message" key={message.clientMessageId}>
               <div className="message-meta">
                 <strong>You</strong>
 
@@ -160,17 +191,17 @@ export function DirectMessageThread({
                 </span>
               </div>
 
-              <div className="message-text">
-                {message.content}
-              </div>
+              {message.replyTo && (
+                <ReplyReference message={message.replyTo} />
+              )}
+
+              <div className="message-text">{message.content}</div>
 
               {message.status === 'failed' && (
                 <button
                   type="button"
                   disabled={!connected}
-                  onClick={() =>
-                    onRetry(message.clientMessageId)
-                  }
+                  onClick={() => onRetry(message.clientMessageId)}
                 >
                   Retry
                 </button>
@@ -200,33 +231,38 @@ export function DirectMessageThread({
         </p>
       )}
 
-      <form className="message-form" onSubmit={handleSend}>
-        <input
-          aria-label="Private message"
-          placeholder={
-            connected
-              ? 'Write a private message...'
-              : 'Offline — write your message...'
-          }
-          value={draft}
-          onChange={(event) =>
-            onDraftChange(event.target.value)
-          }
-          maxLength={500}
-          disabled={!selectedId}
-        />
+      <div className="reply-composer">
+        {replyingTo && (
+          <ReplyReference
+            message={replyingTo}
+            onCancel={() => setReplyingTo(null)}
+          />
+        )}
 
-        <button
-          type="submit"
-          disabled={
-            !connected ||
-            !selectedId ||
-            !draft.trim()
-          }
-        >
-          Send
-        </button>
-      </form>
+        <form className="message-form" onSubmit={handleSend}>
+          <input
+            aria-label="Private message"
+            placeholder={
+              replyingTo
+                ? `Reply to ${replyingTo.sender.username}`
+                : connected
+                  ? 'Write a private message...'
+                  : 'Offline — write your message...'
+            }
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            maxLength={500}
+            disabled={!selectedId}
+          />
+
+          <button
+            type="submit"
+            disabled={!connected || !selectedId || !draft.trim()}
+          >
+            Send
+          </button>
+        </form>
+      </div>
     </section>
   );
 }

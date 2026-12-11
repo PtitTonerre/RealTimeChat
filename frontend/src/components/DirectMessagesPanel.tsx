@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useDirectMessages } from '../hooks/useDirectMessages';
 import type { PendingDirectMessage } from '../hooks/usePendingDirectMessages';
 import type { DirectMessage } from '../types/direct-messages';
+import type { ReplyPreview } from '../types/chat';
 import { DirectMessagesSidebar } from './DirectMessagesSidebar';
 import { DirectMessageThread } from './DirectMessageThread';
 
@@ -14,6 +15,8 @@ interface DirectMessagesPanelProps {
   onSend: (
     conversationId: string,
     content: string,
+    replyToId?: string,
+    replyTo?: ReplyPreview,
   ) => boolean;
 }
 
@@ -53,6 +56,7 @@ export function DirectMessagesPanel({
       />
 
       <DirectMessageThread
+        key={dm.selectedId ?? 'none'}
         connected={connected}
         selected={dm.selected}
         selectedId={dm.selectedId}

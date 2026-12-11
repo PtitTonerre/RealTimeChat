@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DirectMessage } from '../types/direct-messages';
+import type { ReplyPreview } from '../types/chat';
 import type { PendingDirectMessage } from '../services/pending-direct-message-state';
+
 import {
   failSendingMessages,
   removePendingMessage,
@@ -58,9 +60,7 @@ export function usePendingDirectMessages(userId: string | null) {
     setState((previous) => ({
       userId: account,
       items: update(
-        previous.userId === account
-          ? previous.items
-          : [],
+        previous.userId === account ? previous.items : [],
       ),
     }));
   }
@@ -108,6 +108,8 @@ export function usePendingDirectMessages(userId: string | null) {
     conversationId: string,
     content: string,
     send: Dispatcher,
+    replyToId?: string,
+    replyTo?: ReplyPreview,
   ): boolean {
     if (!userId) return false;
 
@@ -117,6 +119,8 @@ export function usePendingDirectMessages(userId: string | null) {
       content,
       status: 'sending',
       createdAt: new Date().toISOString(),
+      ...(replyToId ? { replyToId } : {}),
+      ...(replyTo ? { replyTo } : {}),
     };
 
     change(userId, (items) => [...items, message]);
@@ -140,7 +144,6 @@ export function usePendingDirectMessages(userId: string | null) {
       setPendingStatus(items, id, 'sending'),
     );
 
-    // Reuse the same clientMessageId to preserve idempotency.
     dispatch(userId, message, send);
   }
 

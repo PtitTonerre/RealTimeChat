@@ -51,8 +51,7 @@ function App() {
     !checking &&
     connected &&
     identity !== null &&
-    (user === null ||
-      identity.id === user.id);
+    (user === null || identity.id === user.id);
 
   async function handleLogout(): Promise<void> {
     setLogoutError('');
@@ -89,9 +88,7 @@ function App() {
             {checking ? (
               <span>Checking session...</span>
             ) : user ? (
-              <strong>
-                Signed in as {user.username}
-              </strong>
+              <strong>Signed in as {user.username}</strong>
             ) : (
               <span>Browsing as guest</span>
             )}
@@ -101,11 +98,7 @@ function App() {
             {user && (
               <button
                 type="button"
-                onClick={() =>
-                  setPrivateView(
-                    (previous) => !previous,
-                  )
-                }
+                onClick={() => setPrivateView((previous) => !previous)}
               >
                 {privateView
                   ? '← Public channels'
@@ -117,18 +110,14 @@ function App() {
               (user ? (
                 <button
                   type="button"
-                  onClick={() =>
-                    void handleLogout()
-                  }
+                  onClick={() => void handleLogout()}
                 >
                   Log out
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() =>
-                    setAuthOpen(true)
-                  }
+                  onClick={() => setAuthOpen(true)}
                 >
                   Log in / Register
                 </button>
@@ -137,15 +126,11 @@ function App() {
         </header>
 
         {sessionError && (
-          <p className="account-error">
-            {sessionError}
-          </p>
+          <p className="account-error">{sessionError}</p>
         )}
 
         {logoutError && (
-          <p className="account-error">
-            {logoutError}
-          </p>
+          <p className="account-error">{logoutError}</p>
         )}
 
         {user && privateView ? (
@@ -153,13 +138,14 @@ function App() {
             key={user.id}
             connected={chatReady}
             incoming={directMessages}
+            pending={pendingDirectMessages}
             directError={directError}
             onSend={sendDirectMessage}
             onRetry={retryDirectMessage}
-            pending={pendingDirectMessages}
           />
         ) : (
           <ChatWindow
+            key={`${user?.id ?? 'guest'}:${room}`}
             room={room}
             connected={chatReady}
             currentUserId={identity?.id ?? null}
